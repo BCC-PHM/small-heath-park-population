@@ -9,6 +9,8 @@ park_coords <- read_excel(
   "Park Locations"
 )
 
+park = "Small Heath Park"
+
 # Using 1km reference distance
 distance = 1.2
 
@@ -19,7 +21,7 @@ distance = 1.2
 # Get all postcodes in each LSOA within 10 minutes walking distance
 LSOA_coverage <- get_LSOA_coverage(
   park_coords,
-  "Small Heath Park",
+  park,
   dist_m = distance*1000
 )
 

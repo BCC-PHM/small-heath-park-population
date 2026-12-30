@@ -29,17 +29,44 @@ LSOA21_IMDs <- wm_postcodes %>%
     IMD_rank = Mode(IMD_rank)
   )
 
-# Number of each broad ethnic
-wm_eths <- read.csv(
-  "data/Census21_WestMids_LSOA_ethnicity.csv"
+# Number of each sex
+wm_sex <- read.csv(
+  "data/Census21_WestMids_LSOA_ethnicity_sex.csv"
 ) %>%
   rename(
     LSOA21 = Lower.layer.Super.Output.Areas.Code,
     LSOA_Name = Lower.layer.Super.Output.Areas,
-    Ethnic_Group = Ethnic.group..6.categories.
+    Sex = Sex..2.categories.
   ) %>%
-  select(
-    LSOA21, LSOA_Name, Ethnic_Group, Observation
+  group_by(
+    LSOA21, LSOA_Name, Sex
+  ) %>%
+  summarise(
+    Observation = sum(Observation),
+    .groups = "drop"
+  ) %>%
+  mutate(
+    In_Birmingham = grepl(
+      "Birmingham", 
+      LSOA_Name
+      )
+    ) 
+
+# Number of each census ethnic group
+wm_eths <- read.csv(
+  "data/Census21_WestMids_LSOA_ethnicity_sex.csv"
+) %>%
+  rename(
+    LSOA21 = Lower.layer.Super.Output.Areas.Code,
+    LSOA_Name = Lower.layer.Super.Output.Areas,
+    Ethnic_Group = Ethnic.group..20.categories.
+  ) %>%
+  group_by(
+    LSOA21, LSOA_Name, Ethnic_Group
+  ) %>%
+  summarise(
+    Observation = sum(Observation),
+    .groups = "drop"
   ) %>%
   # Remove `Does not apply` ethnic group since all zero
   filter(Ethnic_Group != "Does not apply" ) %>%
@@ -49,6 +76,7 @@ wm_eths <- read.csv(
       LSOA_Name
     ) 
   )
+
 wm_eths <- wm_eths%>%
   # Calculate population total
   rbind(
@@ -137,12 +165,13 @@ get_LSOA_coverage <- function(
 
 
 get_park_LSOA_pops <- function(
-    LSOA_coverage
+    LSOA_coverage,
+    pop_data
     ) {
 
   LSOA_pops <- LSOA_coverage %>%
     left_join(
-      wm_eths,
+      pop_data,
       by = join_by("LSOA21"),
       relationship = "one-to-many"
     ) %>% mutate(
@@ -155,11 +184,11 @@ get_park_LSOA_pops <- function(
     stop("Error: Not all rows in the left table have a match in the right table.")
   }
 
-
   return(LSOA_pops)
 }
 
-get_park_pops <- function(
+
+get_park_eths <- function(
     LSOA_pops
 ) {
 
@@ -183,6 +212,31 @@ get_park_pops <- function(
   
   return(park_pops)
 
+}
+
+get_park_sex <- function(
+    LSOA_pops
+) {
+  
+  park_pops <- LSOA_pops %>%
+    group_by(Sex) %>%
+    summarise(
+      Value = sum(Est_Num)
+    )
+  
+  in_birmingham <- LSOA_pops %>% 
+    group_by(Sex) %>%
+    summarise(
+      Value = sum(In_Birmingham * Est_Num)/sum(Est_Num)
+    ) %>%
+    mutate(
+      Sex = "Brum_Fraction"
+    )
+  
+  park_pops <- rbind(park_pops, in_birmingham)
+  
+  return(park_pops)
+  
 }
 
 get_park_imd <- function(LSOA_pops) {
@@ -225,9 +279,9 @@ get_park_info <- function(
     dist_m = dist_m
   )
 
-  park_LSOA_pops <- get_park_LSOA_pops(LSOA_coverage)
+  park_LSOA_eths <- get_park_LSOA_pops(LSOA_coverage, wm_eths)
 
-  park_imd <- get_park_imd(park_LSOA_pops) %>%
+  park_imd <- get_park_imd(park_LSOA_eths) %>%
     rename(
       Metric = IMD_Metric,
       Value = Value
@@ -236,21 +290,38 @@ get_park_info <- function(
       Value = round(Value, 1)
     )
 
-  park_pops <- get_park_pops(park_LSOA_pops) %>%
+  park_pops <- get_park_eths(park_LSOA_eths) %>%
     rename(
       Metric = Ethnic_Group,
       Value = Value
       ) %>%
     mutate(
-      Value = round(Value, 3)
+      Value = round(Value, 1)
     )
+  
+  
+  park_LSOA_sex <- get_park_LSOA_pops(LSOA_coverage, wm_sex)
+  
+  park_sex <- get_park_sex(park_LSOA_sex) %>%
+    rename(
+      Metric = Sex,
+      Value = Value
+    ) %>%
+    mutate(
+      Value = round(Value, 1)
+    )
+  
 
   output_df <- data.frame(
     Metric = c("Site_Name"),
     Value = c(park_name)
     ) %>%
     rbind(park_imd) %>%
-    rbind(park_pops)
+    rbind(park_pops) %>%
+    rbind(park_sex) %>%
+    filter(
+      Metric != "Brum_Fraction"
+    )
 
     return(output_df)
 }
